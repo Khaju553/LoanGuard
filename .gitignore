@@ -1,0 +1,41 @@
+# Python
+venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Dataset
+dataset/
+
+# Model artifacts
+model/*.pkl
+model/*.joblib
+model/*.csv
+model/*.png
+
+# Temporary / backup files
+*.bak
+*.tmp
+app_backup*.py
+
+# IDE
+.vscode/
+.idea/
+
+# Refact / AI tooling
+.refact/
+
+# Archives
+*.zip
+*.zip.zip
+
+# OS
+.DS_Store
+Thumbs.db
