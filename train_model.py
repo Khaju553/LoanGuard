@@ -1,4 +1,3 @@
-
 import os
 import joblib
 
@@ -344,6 +343,7 @@ print(
 # ============================================================
 # 14. SAVE TRAINED MODEL
 # ============================================================
+os.makedirs("model", exist_ok=True)
 
 MODEL_PATH = "model/xgb_loan_default_pipeline.pkl"
 
