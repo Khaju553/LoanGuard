@@ -462,9 +462,11 @@ if predict_button:
     # 11.1 MODEL PREDICTION
     # ========================================================
 
-    probability = pipeline.predict_proba(
-        input_data
-    )[0][1]
+    probability = float(
+        pipeline.predict_proba(
+            input_data
+        )[0][1]
+    )
 
     prediction = int(
         probability >= DECISION_THRESHOLD
