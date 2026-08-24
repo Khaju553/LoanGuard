@@ -13,13 +13,17 @@ from sqlalchemy.engine import URL
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 
-DATA_PATH = PROJECT_ROOT / "dataset" / "clean_loans.csv"
+DATA_PATH = (
+    PROJECT_ROOT
+    / "dataset"
+    / "clean_loans.csv"
+)
 
 TABLE_NAME = "loan_features"
 
 
 # ============================================================
-# 2. REQUIRED MODEL FEATURES
+# 2. MODEL FEATURE SCHEMA
 # ============================================================
 
 MODEL_FEATURES = [
@@ -56,7 +60,9 @@ TARGET_COLUMN = "default_flag"
 # 3. LOAD ENVIRONMENT VARIABLES
 # ============================================================
 
-load_dotenv(PROJECT_ROOT / ".env")
+load_dotenv(
+    PROJECT_ROOT / ".env"
+)
 
 
 required_env_vars = [
@@ -76,6 +82,7 @@ missing_env_vars = [
 
 
 if missing_env_vars:
+
     raise RuntimeError(
         "Missing database environment variables: "
         + ", ".join(missing_env_vars)
@@ -83,7 +90,7 @@ if missing_env_vars:
 
 
 # ============================================================
-# 4. CREATE DATABASE CONNECTION
+# 4. DATABASE CONNECTION
 # ============================================================
 
 db_url = URL.create(
@@ -103,7 +110,7 @@ engine = create_engine(
 
 
 # ============================================================
-# 5. LOAD CLEANED DATASET
+# 5. LOAD CLEAN DATASET
 # ============================================================
 
 print("=" * 70)
@@ -112,13 +119,18 @@ print("=" * 70)
 
 
 if not DATA_PATH.exists():
+
     raise FileNotFoundError(
-        f"Cleaned dataset not found:\n{DATA_PATH}\n\n"
+        f"Cleaned dataset not found:\n"
+        f"{DATA_PATH}\n\n"
         "Run preprocess_loan_data.py first."
     )
 
 
-print(f"\nLoading cleaned dataset:\n{DATA_PATH}")
+print(
+    f"\nLoading cleaned dataset:\n"
+    f"{DATA_PATH}"
+)
 
 
 df = pd.read_csv(
@@ -126,42 +138,159 @@ df = pd.read_csv(
 )
 
 
-print("\nDataset loaded successfully.")
-print("Shape:", df.shape)
+print(
+    "\nDataset loaded successfully."
+)
+
+print(
+    "Shape:",
+    df.shape,
+)
+
+
+print(
+    "\nInput columns:"
+)
+
+for column in df.columns:
+    print(f"- {column}")
 
 
 # ============================================================
 # 6. NORMALIZE TARGET COLUMN
 # ============================================================
 
-# Some preprocessing versions may call the target "default".
-# Training scripts expect "default_flag".
-
-if "default_flag" not in df.columns:
+if TARGET_COLUMN not in df.columns:
 
     if "default" in df.columns:
 
         print(
             "\nRenaming target column:"
-            "\ndefault -> default_flag"
+        )
+
+        print(
+            "default -> default_flag"
         )
 
         df = df.rename(
             columns={
-                "default": "default_flag"
+                "default": TARGET_COLUMN
             }
         )
 
     else:
 
         raise ValueError(
-            "Target column not found. Expected either "
-            "'default' or 'default_flag'."
+            "Target column not found. "
+            "Expected 'default' or "
+            "'default_flag'."
         )
 
 
 # ============================================================
-# 7. VALIDATE REQUIRED COLUMNS
+# 7. VALIDATE RAW FEATURES NEEDED FOR ENGINEERING
+# ============================================================
+
+engineering_source_columns = [
+    "loan_amnt",
+    "annual_inc",
+    "open_acc",
+    "total_acc",
+    "fico_range_low",
+    "fico_range_high",
+]
+
+
+missing_engineering_columns = [
+    column
+    for column in engineering_source_columns
+    if column not in df.columns
+]
+
+
+if missing_engineering_columns:
+
+    raise ValueError(
+        "Cannot calculate engineered features. "
+        "Missing source columns: "
+        + ", ".join(
+            missing_engineering_columns
+        )
+    )
+
+
+# ============================================================
+# 8. FEATURE ENGINEERING
+# ============================================================
+
+print(
+    "\nCreating engineered features..."
+)
+
+
+# ------------------------------------------------------------
+# Loan-to-income ratio
+# ------------------------------------------------------------
+
+df["loan_income_ratio"] = (
+    df["loan_amnt"]
+    .div(
+        df["annual_inc"]
+        .where(
+            df["annual_inc"] > 0
+        )
+    )
+    .mul(100)
+    .fillna(0)
+)
+
+
+# ------------------------------------------------------------
+# Open-account ratio
+# ------------------------------------------------------------
+
+df["open_account_ratio"] = (
+    df["open_acc"]
+    .div(
+        df["total_acc"]
+        .where(
+            df["total_acc"] > 0
+        )
+    )
+    .mul(100)
+    .fillna(0)
+)
+
+
+# ------------------------------------------------------------
+# Average FICO score
+# ------------------------------------------------------------
+
+df["fico_average"] = (
+    df["fico_range_low"]
+    + df["fico_range_high"]
+) / 2
+
+
+print(
+    "Engineered features created:"
+)
+
+print(
+    "- loan_income_ratio"
+)
+
+print(
+    "- open_account_ratio"
+)
+
+print(
+    "- fico_average"
+)
+
+
+# ============================================================
+# 9. VALIDATE COMPLETE MODEL SCHEMA
 # ============================================================
 
 required_columns = (
@@ -180,20 +309,21 @@ missing_columns = [
 if missing_columns:
 
     print(
-        "\nERROR: Required columns are missing:"
+        "\nERROR: Required columns "
+        "are still missing:"
     )
 
     for column in missing_columns:
         print(f"- {column}")
 
     raise ValueError(
-        "Cleaned dataset does not match the "
-        "expected LoanGuard feature schema."
+        "Dataset does not match the "
+        "LoanGuard model schema."
     )
 
 
 # ============================================================
-# 8. KEEP ONLY PRODUCTION MODEL COLUMNS
+# 10. KEEP ONLY MODEL FEATURES + TARGET
 # ============================================================
 
 df = df[
@@ -202,34 +332,47 @@ df = df[
 
 
 print(
-    "\nFeature table shape after schema selection:",
+    "\nFinal feature table shape:",
     df.shape,
 )
 
 
+print(
+    "\nExpected columns:",
+    len(required_columns),
+)
+
+
 # ============================================================
-# 9. VALIDATE TARGET
+# 11. VALIDATE TARGET
 # ============================================================
 
-df[TARGET_COLUMN] = pd.to_numeric(
-    df[TARGET_COLUMN],
-    errors="raise",
-).astype(int)
+df[TARGET_COLUMN] = (
+    pd.to_numeric(
+        df[TARGET_COLUMN],
+        errors="raise",
+    )
+    .astype(int)
+)
 
 
-invalid_targets = (
+invalid_target = (
     ~df[TARGET_COLUMN]
     .isin([0, 1])
 )
 
 
-if invalid_targets.any():
+if invalid_target.any():
+
     raise ValueError(
-        "default_flag must contain only 0 and 1."
+        "default_flag must contain "
+        "only 0 and 1."
     )
 
 
-print("\nTarget distribution:")
+print(
+    "\nTarget distribution:"
+)
 
 print(
     df[TARGET_COLUMN]
@@ -239,21 +382,38 @@ print(
 
 
 # ============================================================
-# 10. CHECK DUPLICATE / MISSING DATA
+# 12. DATA QUALITY CHECKS
 # ============================================================
 
-print("\nMissing values by column:")
+print(
+    "\nMissing values:"
+)
+
 
 missing_values = (
     df.isna()
     .sum()
 )
 
-print(
+
+missing_values = (
     missing_values[
         missing_values > 0
     ]
 )
+
+
+if missing_values.empty:
+
+    print(
+        "No missing values found."
+    )
+
+else:
+
+    print(
+        missing_values
+    )
 
 
 duplicate_rows = (
@@ -263,21 +423,26 @@ duplicate_rows = (
 
 
 print(
-    f"\nDuplicate rows: {duplicate_rows}"
+    f"\nDuplicate rows: "
+    f"{duplicate_rows}"
 )
 
 
 # ============================================================
-# 11. TEST DATABASE CONNECTION
+# 13. DATABASE CONNECTION TEST
 # ============================================================
 
-print("\nTesting PostgreSQL connection...")
+print(
+    "\nTesting PostgreSQL connection..."
+)
 
 
 with engine.connect() as connection:
 
     connection.execute(
-        text("SELECT 1")
+        text(
+            "SELECT 1"
+        )
     )
 
 
@@ -287,24 +452,23 @@ print(
 
 
 # ============================================================
-# 12. WRITE FEATURE TABLE
+# 14. WRITE DATA TO POSTGRESQL
 # ============================================================
 
 print(
-    f"\nWriting data to PostgreSQL table:"
-    f"\n{TABLE_NAME}"
+    f"\nWriting feature data to table:"
 )
 
+print(
+    TABLE_NAME
+)
 
-# loan_features is a generated training table.
-# Replacing it makes this script repeatable/idempotent.
 
 df.to_sql(
     name=TABLE_NAME,
     con=engine,
     if_exists="replace",
     index=False,
-    method="multi",
     chunksize=2000,
 )
 
@@ -315,10 +479,10 @@ print(
 
 
 # ============================================================
-# 13. VERIFY TABLE ROW COUNT
+# 15. VERIFY ROW COUNT
 # ============================================================
 
-verification_query = text(
+row_count_query = text(
     f"""
     SELECT COUNT(*)
     FROM {TABLE_NAME}
@@ -329,8 +493,9 @@ verification_query = text(
 with engine.connect() as connection:
 
     database_row_count = (
-        connection.execute(
-            verification_query
+        connection
+        .execute(
+            row_count_query
         )
         .scalar_one()
     )
@@ -339,20 +504,34 @@ with engine.connect() as connection:
 csv_row_count = len(df)
 
 
-print("\n" + "=" * 70)
-print("LOAD VERIFICATION")
-print("=" * 70)
-
 print(
-    f"CSV rows:        {csv_row_count}"
+    "\n" + "=" * 70
 )
 
 print(
-    f"PostgreSQL rows: {database_row_count}"
+    "LOAD VERIFICATION"
+)
+
+print(
+    "=" * 70
 )
 
 
-if database_row_count != csv_row_count:
+print(
+    f"CSV rows:        "
+    f"{csv_row_count}"
+)
+
+print(
+    f"PostgreSQL rows: "
+    f"{database_row_count}"
+)
+
+
+if (
+    database_row_count
+    != csv_row_count
+):
 
     raise RuntimeError(
         "Row-count verification failed."
@@ -360,7 +539,7 @@ if database_row_count != csv_row_count:
 
 
 # ============================================================
-# 14. VERIFY TABLE COLUMNS
+# 16. VERIFY DATABASE COLUMNS
 # ============================================================
 
 column_query = text(
@@ -381,53 +560,140 @@ with engine.connect() as connection:
         for row in connection.execute(
             column_query,
             {
-                "table_name": TABLE_NAME
+                "table_name":
+                    TABLE_NAME
             },
         )
     ]
 
 
-print("\nPostgreSQL columns:")
+print(
+    "\nPostgreSQL columns:"
+)
+
 
 for column in database_columns:
-    print(f"- {column}")
+
+    print(
+        f"- {column}"
+    )
 
 
 if database_columns != required_columns:
 
     raise RuntimeError(
-        "PostgreSQL table schema does not match "
-        "the expected LoanGuard feature schema."
+        "PostgreSQL schema does not "
+        "match the expected "
+        "LoanGuard feature schema."
     )
 
 
 # ============================================================
-# 15. COMPLETE
+# 17. VERIFY SAMPLE DATA
 # ============================================================
 
-print("\n" + "=" * 70)
-print("FEATURE LOAD COMPLETE")
-print("=" * 70)
+sample_query = text(
+    f"""
+    SELECT
+        loan_amnt,
+        annual_inc,
+        loan_income_ratio,
+        open_acc,
+        total_acc,
+        open_account_ratio,
+        fico_range_low,
+        fico_range_high,
+        fico_average,
+        default_flag
+    FROM {TABLE_NAME}
+    LIMIT 5
+    """
+)
+
+
+with engine.connect() as connection:
+
+    sample_df = pd.read_sql(
+        sample_query,
+        connection,
+    )
+
 
 print(
-    f"\nTable: {TABLE_NAME}"
+    "\nSample engineered data:"
 )
 
 print(
-    f"Rows: {database_row_count}"
+    sample_df.to_string(
+        index=False
+    )
+)
+
+
+# ============================================================
+# 18. COMPLETE
+# ============================================================
+
+print(
+    "\n" + "=" * 70
 )
 
 print(
-    f"Features: {len(MODEL_FEATURES)}"
+    "FEATURE LOAD COMPLETE"
 )
 
 print(
-    f"Target: {TARGET_COLUMN}"
+    "=" * 70
+)
+
+
+print(
+    f"\nTable: "
+    f"{TABLE_NAME}"
 )
 
 print(
-    "\nLoanGuard training data is now ready."
+    f"Rows: "
+    f"{database_row_count}"
 )
+
+print(
+    f"Model features: "
+    f"{len(MODEL_FEATURES)}"
+)
+
+print(
+    f"Target: "
+    f"{TARGET_COLUMN}"
+)
+
+
+print(
+    "\nLoanGuard training data "
+    "is ready."
+)
+
+
+print(
+    "\nPipeline:"
+)
+
+print(
+    "clean_loans.csv"
+)
+
+print(
+    "    -> feature engineering"
+)
+
+print(
+    "    -> PostgreSQL loan_features"
+)
+
+print(
+    "    -> train_model.py"
+)
+
 
 print(
     "\nNext command:"
